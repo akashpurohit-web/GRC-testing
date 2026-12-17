@@ -1,0 +1,272 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Excel viewer</title>
+<style>
+:root{
+  --ground:#EDF0F3; --surface:#FFFFFF; --ink:#1A2733; --muted:#566673;
+  --line:#CBD4DC; --line-soft:#E2E7EC; --navy:#23406B; --navy-soft:#E3EAF4;
+  --font:system-ui,-apple-system,"Segoe UI",Roboto,Arial,sans-serif;
+}
+*{box-sizing:border-box}
+html{font-family:var(--font);color:var(--ink);background:var(--ground)}
+body{margin:0;font-size:15px;line-height:1.45}
+button,select,input{font:inherit;color:inherit}
+.app{max-width:1320px;margin:0 auto;padding:28px 24px 64px}
+h1{font-size:28px;margin:0 0 6px;letter-spacing:-.01em}
+.lede{margin:0;color:var(--muted)}
+.btn{background:var(--navy);color:#fff;border:0;border-radius:5px;padding:9px 16px;font-weight:600;cursor:pointer}
+.btn:hover{background:#1A3358}
+.btn.quiet{background:transparent;color:var(--navy);border:1px solid var(--line);font-weight:500}
+.btn.quiet:hover{background:var(--navy-soft)}
+:focus-visible{outline:3px solid #6E9BE0;outline-offset:2px}
+.hidden{display:none!important}
+
+/* upload */
+.drop{margin-top:28px;background:var(--surface);border:2px dashed var(--line);border-radius:8px;padding:56px 24px;text-align:center}
+.drop.over{border-color:var(--navy);background:var(--navy-soft)}
+.drop h2{margin:0 0 6px;font-size:20px}
+.drop p{margin:0 0 18px;color:var(--muted)}
+.privacy{margin-top:14px;font-size:13px;color:var(--muted)}
+.err{margin-top:16px;background:#F6DAD5;color:#8A2518;border-radius:6px;padding:10px 14px}
+
+/* toolbar */
+.bar{display:flex;gap:12px;align-items:center;flex-wrap:wrap;margin:22px 0 14px}
+.bar label{font-size:13px;color:var(--muted);display:flex;gap:6px;align-items:center}
+select,input[type=search]{background:var(--surface);border:1px solid var(--line);border-radius:5px;padding:7px 9px;min-height:36px}
+input[type=search]{min-width:240px}
+.spacer{flex:1}
+.file{font-weight:600}
+
+/* stats */
+.stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px;margin-bottom:16px}
+.stat{background:var(--surface);border:1px solid var(--line);border-radius:6px;padding:12px 14px}
+.stat b{display:block;font-size:24px}
+.stat span{font-size:13px;color:var(--muted)}
+
+/* chart */
+.chart{background:var(--surface);border:1px solid var(--line);border-radius:6px;padding:14px 16px;margin-bottom:16px}
+.chart h3{margin:0 0 10px;font-size:15px}
+.row{display:grid;grid-template-columns:minmax(120px,240px) 1fr 50px;gap:10px;align-items:center;margin:5px 0;font-size:13.5px}
+.row .lbl{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.row .track{background:var(--line-soft);height:14px;border-radius:3px;overflow:hidden}
+.row .fill{display:block;height:100%;background:var(--navy)}
+.row .n{text-align:right;color:var(--muted)}
+
+/* table */
+.tablewrap{overflow:auto;background:var(--surface);border:1px solid var(--line);border-radius:6px;max-height:70vh}
+table{border-collapse:collapse;width:100%;font-size:14px}
+th,td{padding:8px 12px;text-align:left;border-bottom:1px solid var(--line-soft);vertical-align:top}
+td{max-width:380px;overflow-wrap:anywhere}
+thead th{position:sticky;top:0;background:#F6F8FA;z-index:1;white-space:nowrap;border-bottom:1px solid var(--line)}
+th button{background:none;border:0;padding:0;font-weight:600;font-size:13px;cursor:pointer;display:flex;gap:6px;align-items:center}
+th button:hover{color:var(--navy)}
+tbody tr:hover{background:var(--navy-soft)}
+td.rn,th.rn{color:var(--muted);width:48px;text-align:right}
+.empty{padding:20px;color:var(--muted)}
+.pager{display:flex;gap:10px;align-items:center;justify-content:flex-end;margin-top:12px;font-size:13px;color:var(--muted)}
+.pager button[disabled]{opacity:.4;cursor:default}
+</style>
+</head>
+<body>
+<div class="app">
+  <h1>Excel viewer</h1>
+  <p class="lede">Upload an Excel file to see its data as a searchable, sortable table.</p>
+
+  <section id="upload">
+    <div class="drop" id="drop">
+      <h2>Drop your Excel file here</h2>
+      <p>.xlsx, .xls or .csv</p>
+      <button class="btn" type="button" id="pick">Choose a file</button>
+      <input type="file" id="file" accept=".xlsx,.xls,.xlsm,.csv" class="hidden">
+      <div class="privacy">Your file is read inside your own browser. It is not uploaded or stored anywhere.</div>
+    </div>
+    <div class="err hidden" id="err" role="alert"></div>
+  </section>
+
+  <section id="viewer" class="hidden">
+    <div class="bar">
+      <span class="file" id="fname"></span>
+      <label>Sheet <select id="sheet"></select></label>
+      <label>Search <input type="search" id="search" placeholder="Type to filter rows"></label>
+      <label>Group by <select id="group"></select></label>
+      <span class="spacer"></span>
+      <button class="btn quiet" type="button" id="csv">Download as CSV</button>
+      <button class="btn quiet" type="button" id="another">Load another file</button>
+    </div>
+    <div class="stats" id="stats"></div>
+    <div class="chart hidden" id="chart"></div>
+    <div class="tablewrap" id="tablewrap"></div>
+    <div class="pager" id="pager"></div>
+  </section>
+</div>
+
+<script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
+<script>
+const $ = id => document.getElementById(id);
+const PAGE = 100;
+const S = { wb:null, name:'', headers:[], rows:[], view:[], sortCol:-1, sortDir:1, page:0 };
+
+/* ---------- loading ---------- */
+function showError(msg){ const e=$('err'); e.textContent=msg; e.classList.remove('hidden'); }
+function clearError(){ $('err').classList.add('hidden'); }
+
+function loadFile(file){
+  clearError();
+  if (typeof XLSX === 'undefined') return showError('The Excel reader did not load. Check your internet connection and reload the page.');
+  const reader = new FileReader();
+  reader.onerror = () => showError('Could not read that file.');
+  reader.onload = ev => {
+    try {
+      S.wb = XLSX.read(new Uint8Array(ev.target.result), { type:'array', cellDates:true });
+    } catch (e) { return showError('This does not look like a valid Excel or CSV file.'); }
+    if (!S.wb.SheetNames.length) return showError('The file has no sheets.');
+    $('fname').textContent = file.name;
+    $('sheet').innerHTML = '';
+    S.wb.SheetNames.forEach(n => { const o=document.createElement('option'); o.textContent=n; o.value=n; $('sheet').appendChild(o); });
+    $('upload').classList.add('hidden'); $('viewer').classList.remove('hidden');
+    useSheet(S.wb.SheetNames[0]);
+  };
+  reader.readAsArrayBuffer(file);
+}
+
+function useSheet(name){
+  S.name = name;
+  const ws = S.wb.Sheets[name];
+  const aoa = XLSX.utils.sheet_to_json(ws, { header:1, raw:false, defval:'', blankrows:false });
+  const hi = aoa.findIndex(r => r.some(c => String(c).trim() !== ''));
+  if (hi < 0) { S.headers=[]; S.rows=[]; }
+  else {
+    const width = Math.max(...aoa.slice(hi).map(r => r.length));
+    const seen = {};
+    S.headers = Array.from({length:width}, (_, i) => {
+      let h = String(aoa[hi][i] ?? '').trim() || 'Column ' + (i + 1);
+      if (seen[h]) { seen[h]++; h += ' (' + seen[h] + ')'; } else seen[h] = 1;
+      return h;
+    });
+    S.rows = aoa.slice(hi + 1).map(r => Array.from({length:width}, (_, i) => String(r[i] ?? '')));
+  }
+  S.sortCol = -1; S.sortDir = 1; S.page = 0; $('search').value = '';
+  $('group').innerHTML = '<option value="-1">None</option>';
+  S.headers.forEach((h, i) => { const o=document.createElement('option'); o.value=i; o.textContent=h; $('group').appendChild(o); });
+  apply();
+}
+
+/* ---------- filter, sort, render ---------- */
+function num(v){ const n = parseFloat(String(v).replace(/[, %$€£]/g,'')); return isNaN(n) ? null : n; }
+function cmp(a, b){
+  const x = num(a), y = num(b);
+  if (x !== null && y !== null) return x - y;
+  return String(a).localeCompare(String(b), undefined, { numeric:true, sensitivity:'base' });
+}
+function apply(){
+  const q = $('search').value.trim().toLowerCase();
+  S.view = q ? S.rows.filter(r => r.some(c => c.toLowerCase().includes(q))) : S.rows.slice();
+  if (S.sortCol >= 0) S.view.sort((a, b) => S.sortDir * cmp(a[S.sortCol], b[S.sortCol]));
+  const maxPage = Math.max(0, Math.ceil(S.view.length / PAGE) - 1);
+  if (S.page > maxPage) S.page = maxPage;
+  renderStats(); renderChart(); renderTable();
+}
+
+function renderStats(){
+  const filled = S.rows.reduce((n, r) => n + r.filter(c => c.trim() !== '').length, 0);
+  const cells = S.rows.length * S.headers.length;
+  const items = [
+    [S.view.length === S.rows.length ? S.rows.length : S.view.length + ' of ' + S.rows.length, 'Rows shown'],
+    [S.headers.length, 'Columns'],
+    [S.wb.SheetNames.length, 'Sheets in file'],
+    [cells ? Math.round(100 * filled / cells) + '%' : '0%', 'Cells filled in']
+  ];
+  $('stats').innerHTML = '';
+  items.forEach(([v, l]) => {
+    const d = document.createElement('div'); d.className = 'stat';
+    const b = document.createElement('b'); b.textContent = v;
+    const s = document.createElement('span'); s.textContent = l;
+    d.append(b, s); $('stats').appendChild(d);
+  });
+}
+
+function renderChart(){
+  const c = $('chart'), col = parseInt($('group').value, 10);
+  if (isNaN(col) || col < 0) { c.classList.add('hidden'); return; }
+  const counts = new Map();
+  S.view.forEach(r => { const k = r[col].trim() || '(blank)'; counts.set(k, (counts.get(k) || 0) + 1); });
+  const top = [...counts.entries()].sort((a, b) => b[1] - a[1]).slice(0, 10);
+  const max = top.length ? top[0][1] : 1;
+  c.classList.remove('hidden'); c.innerHTML = '';
+  const h = document.createElement('h3');
+  h.textContent = 'Rows by ' + S.headers[col] + (counts.size > 10 ? ' (top 10 of ' + counts.size + ' values)' : '');
+  c.appendChild(h);
+  top.forEach(([k, n]) => {
+    const row = document.createElement('div'); row.className = 'row';
+    const l = document.createElement('span'); l.className = 'lbl'; l.textContent = k; l.title = k;
+    const t = document.createElement('span'); t.className = 'track';
+    const f = document.createElement('i'); f.className = 'fill'; f.style.width = Math.round(100 * n / max) + '%'; t.appendChild(f);
+    const nn = document.createElement('span'); nn.className = 'n'; nn.textContent = n;
+    row.append(l, t, nn); c.appendChild(row);
+  });
+}
+
+function renderTable(){
+  const wrap = $('tablewrap'); wrap.innerHTML = '';
+  if (!S.headers.length) { wrap.innerHTML = '<p class="empty">This sheet is empty.</p>'; $('pager').innerHTML = ''; return; }
+  const t = document.createElement('table');
+  const thead = t.createTHead().insertRow();
+  const th0 = document.createElement('th'); th0.className = 'rn'; th0.textContent = '#'; thead.appendChild(th0);
+  S.headers.forEach((h, i) => {
+    const th = document.createElement('th'); th.scope = 'col';
+    th.setAttribute('aria-sort', S.sortCol === i ? (S.sortDir === 1 ? 'ascending' : 'descending') : 'none');
+    const b = document.createElement('button'); b.type = 'button';
+    b.textContent = h + (S.sortCol === i ? (S.sortDir === 1 ? ' ▲' : ' ▼') : '');
+    b.onclick = () => { if (S.sortCol === i) S.sortDir = -S.sortDir; else { S.sortCol = i; S.sortDir = 1; } S.page = 0; apply(); };
+    th.appendChild(b); thead.appendChild(th);
+  });
+  const tb = t.createTBody();
+  const start = S.page * PAGE;
+  S.view.slice(start, start + PAGE).forEach((r, k) => {
+    const tr = tb.insertRow();
+    const n = tr.insertCell(); n.className = 'rn'; n.textContent = start + k + 1;
+    r.forEach(c => { tr.insertCell().textContent = c; });
+  });
+  wrap.appendChild(t);
+  if (!S.view.length) { const p = document.createElement('p'); p.className = 'empty'; p.textContent = 'No rows match your search.'; wrap.appendChild(p); }
+
+  const pages = Math.max(1, Math.ceil(S.view.length / PAGE));
+  const pg = $('pager'); pg.innerHTML = '';
+  const info = document.createElement('span');
+  info.textContent = S.view.length ? 'Rows ' + (start + 1) + ' to ' + Math.min(start + PAGE, S.view.length) + ' of ' + S.view.length : '';
+  const prev = document.createElement('button'); prev.className = 'btn quiet'; prev.textContent = 'Previous'; prev.disabled = S.page === 0;
+  prev.onclick = () => { S.page--; renderTable(); };
+  const pgl = document.createElement('span'); pgl.textContent = 'Page ' + (S.page + 1) + ' of ' + pages;
+  const next = document.createElement('button'); next.className = 'btn quiet'; next.textContent = 'Next'; next.disabled = S.page >= pages - 1;
+  next.onclick = () => { S.page++; renderTable(); };
+  pg.append(info, prev, pgl, next);
+}
+
+/* ---------- CSV export of what is currently shown ---------- */
+function downloadCsv(){
+  const q = v => '"' + String(v).replace(/"/g, '""') + '"';
+  const lines = [S.headers.map(q).join(',')].concat(S.view.map(r => r.map(q).join(',')));
+  const blob = new Blob(['\ufeff' + lines.join('\r\n')], { type:'text/csv;charset=utf-8' });
+  const a = document.createElement('a'); a.href = URL.createObjectURL(blob);
+  a.download = (S.name || 'data').replace(/[^\w\- ]+/g, '') + '.csv';
+  document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+}
+
+/* ---------- wiring ---------- */
+$('pick').onclick = () => $('file').click();
+$('file').onchange = e => { if (e.target.files[0]) loadFile(e.target.files[0]); e.target.value = ''; };
+$('sheet').onchange = e => useSheet(e.target.value);
+$('search').oninput = () => { S.page = 0; apply(); };
+$('group').onchange = renderChart;
+$('csv').onclick = downloadCsv;
+$('another').onclick = () => { $('viewer').classList.add('hidden'); $('upload').classList.remove('hidden'); S.wb = null; };
+const drop = $('drop');
+['dragenter','dragover'].forEach(ev => drop.addEventListener(ev, e => { e.preventDefault(); drop.classList.add('over'); }));
+['dragleave','drop'].forEach(ev => drop.addEventListener(ev, e => { e.preventDefault(); drop.classList.remove('over'); }));
+drop.addEventListener('drop', e => { const f = e.dataTransfer.files[0]; if (f) loadFile(f); });
+</script>
+</body>
+</html>
